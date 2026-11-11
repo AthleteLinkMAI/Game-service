@@ -1,5 +1,12 @@
 package team.anonyms.athletelink.gameservice.dto;
 
-// As in database scheme
-public record VoteDto() {
+import java.util.UUID;
+
+public record VoteDto(
+        UUID id,
+        UUID activityRequestId,
+        Integer roundNumber,
+        UUID voterId,
+        Boolean is_agreed
+) {
 }

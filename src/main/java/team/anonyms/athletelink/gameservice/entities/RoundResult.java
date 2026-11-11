@@ -33,10 +33,6 @@ public class RoundResult {
     private Integer roundNumber;
 
     @NotNull
-    @Min(1)
-    private Long sportId;
-
-    @NotNull
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     private GameResultStatus status;

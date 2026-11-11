@@ -1,7 +1,6 @@
 package team.anonyms.athletelink.gameservice.repositories;
 
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import team.anonyms.athletelink.gameservice.dto.PlayerHistoryRow;
@@ -14,32 +13,35 @@ public interface PlayerRoundResultRepository extends JpaRepository<PlayerRoundRe
 
     List<PlayerRoundResult> findAllByRoundResult_Id(UUID roundResultId);
 
-    @Modifying
-    @Query("DELETE FROM PlayerRoundResult result WHERE result.playerProfile.id = :profileId")
-    void deleteByProfileId(@Param("profileId") UUID profileId);
+    boolean existsByRoundResult_IdAndRequestParticipantId(UUID roundResultId, UUID requestParticipantId);
 
     @Query(value = """
             SELECT
                 rr.id AS "roundResultId",
                 rr.activity_request_id AS "activityRequestId",
                 rr.round_number AS "roundNumber",
-                rr.sport_id AS "sportId",
+                sar.sport_id::bigint AS "sportId",
                 prr.outcome::text AS outcome,
                 prr.rating_change AS "ratingChange",
                 rr.created_at AS "createdAt"
             FROM player_round_results prr
             JOIN round_results rr
                 ON rr.id = prr.round_result_id
-            WHERE prr.player_profile_id = :profileId
+            JOIN short_request_participant srp
+                ON srp.request_participant_id = prr.request_participant_id
+            JOIN short_activity_request sar
+                ON sar.activity_request_id = rr.activity_request_id
+            WHERE srp.user_id = :userId
+              AND rr.status = 'CONFIRMED'::game_result_status
               AND (
                   CAST(:sportId AS bigint) IS NULL
-                  OR rr.sport_id = CAST(:sportId AS bigint)
+                  OR sar.sport_id::bigint = CAST(:sportId AS bigint)
               )
             ORDER BY rr.created_at DESC, rr.id DESC
             LIMIT :limit OFFSET :offset
             """, nativeQuery = true)
     List<PlayerHistoryRow> findHistory(
-            @Param("profileId") UUID profileId,
+            @Param("userId") UUID userId,
             @Param("sportId") Long sportId,
             @Param("limit") int limit,
             @Param("offset") long offset

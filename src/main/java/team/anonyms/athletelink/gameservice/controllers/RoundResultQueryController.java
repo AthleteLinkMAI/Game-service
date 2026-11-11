@@ -4,12 +4,13 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import team.anonyms.athletelink.gameservice.dto.RoundResultDetailsDto;
-import team.anonyms.athletelink.gameservice.dto.SubmitRoundResultDto;
+import team.anonyms.athletelink.gameservice.dto.CreateRoundResultDto;
 import team.anonyms.athletelink.gameservice.services.RoundResultService;
 
 import java.util.List;
@@ -47,8 +48,13 @@ public class RoundResultQueryController {
 
     @ResponseStatus(HttpStatus.CREATED)
     @PostMapping
-    public RoundResultDetailsDto insertResult(SubmitRoundResultDto dto) {
-        return null;
+    public RoundResultDetailsDto insertResult(
+            @RequestHeader("X-User-Id") UUID organizerId,
+            @Valid @RequestBody CreateRoundResultDto dto
+    ) {
+        log.atInfo().setMessage("API endpoint is called")
+                .addKeyValue("API endpoint", "POST /api/v1/results").log();
+        return roundResultService.createRoundResult(organizerId, dto);
     }
 
 

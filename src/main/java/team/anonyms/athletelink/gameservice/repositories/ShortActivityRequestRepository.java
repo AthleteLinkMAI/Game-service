@@ -5,17 +5,13 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import jakarta.persistence.LockModeType;
-import team.anonyms.athletelink.gameservice.entities.PlayerProfile;
+import team.anonyms.athletelink.gameservice.entities.ShortActivityRequest;
 
 import java.util.Optional;
 import java.util.UUID;
 
-public interface PlayerProfileRepository extends JpaRepository<PlayerProfile, UUID> {
-
-    Optional<PlayerProfile> findByUserId(UUID userId);
-
+public interface ShortActivityRequestRepository extends JpaRepository<ShortActivityRequest, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT profile FROM PlayerProfile profile WHERE profile.userId = :userId")
-    Optional<PlayerProfile> findByUserIdForUpdate(@Param("userId") UUID userId);
-
+    @Query("SELECT request FROM ShortActivityRequest request WHERE request.activityRequestId = :requestId")
+    Optional<ShortActivityRequest> findByIdForUpdate(@Param("requestId") UUID requestId);
 }

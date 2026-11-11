@@ -3,28 +3,28 @@ package team.anonyms.athletelink.gameservice.services;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import team.anonyms.athletelink.gameservice.dto.CloseRequestDto;
+import team.anonyms.athletelink.gameservice.dto.CreateRoundResultDto;
 import team.anonyms.athletelink.gameservice.dto.LastGameDto;
 import team.anonyms.athletelink.gameservice.dto.PlayerHistoryRow;
 import team.anonyms.athletelink.gameservice.dto.PlayerRoundHistoryDto;
 import team.anonyms.athletelink.gameservice.dto.RoundResultDetailsDto;
-import team.anonyms.athletelink.gameservice.dto.SubmitRoundResultDto;
-import team.anonyms.athletelink.gameservice.dto.kafka.GameReply;
-import team.anonyms.athletelink.gameservice.entities.PlayerProfile;
+import team.anonyms.athletelink.gameservice.entities.ShortActivityRequest;
+import team.anonyms.athletelink.gameservice.entities.ShortRequestParticipant;
 import team.anonyms.athletelink.gameservice.entities.PlayerRoundResult;
-import team.anonyms.athletelink.gameservice.entities.PlayerSportStats;
 import team.anonyms.athletelink.gameservice.entities.RoundResult;
 import team.anonyms.athletelink.gameservice.enums.GameOutcome;
 import team.anonyms.athletelink.gameservice.enums.GameResultStatus;
+import team.anonyms.athletelink.gameservice.exceptions.ConflictException;
+import team.anonyms.athletelink.gameservice.exceptions.ForbiddenException;
 import team.anonyms.athletelink.gameservice.exceptions.ResourceNotFoundException;
 import team.anonyms.athletelink.gameservice.repositories.PlayerRoundResultRepository;
 import team.anonyms.athletelink.gameservice.repositories.RoundResultRepository;
+import team.anonyms.athletelink.gameservice.repositories.ShortActivityRequestRepository;
+import team.anonyms.athletelink.gameservice.repositories.ShortRequestParticipantRepository;
 
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -36,116 +36,62 @@ public class RoundResultService {
 
     private final RoundResultRepository roundResultRepository;
     private final PlayerRoundResultRepository playerRoundResultRepository;
-    private final PlayerProfileService playerProfileService;
-    private final KafkaProducerService kafkaProducerService;
+    private final ShortActivityRequestRepository requestRepository;
+    private final ShortRequestParticipantRepository participantRepository;
 
-    /** One Kafka event is one round; all writes commit or roll back together. */
+    /** A newly submitted round awaits the agreed voting decision. */
     @Transactional
-    public UUID submitRoundResult(SubmitRoundResultDto dto) {
-        validateResult(dto);
-
-        var existing = roundResultRepository.findByActivityRequestIdAndRoundNumber(
-                dto.requestId(), dto.roundNumber());
-        if (existing.isPresent()) {
-            return existing.get().getId();
+    public RoundResultDetailsDto createRoundResult(UUID organizerId, CreateRoundResultDto dto) {
+        validateResult(organizerId, dto);
+        ShortActivityRequest request = requestRepository.findById(dto.activityRequestId())
+                .orElseThrow(() -> new ResourceNotFoundException("Activity request not found"));
+        if (!request.getOrganizerId().equals(organizerId)) {
+            throw new ForbiddenException("Only the organizer may submit round results");
+        }
+        if (dto.roundNumber() > request.getNumberOfRounds()) {
+            throw new IllegalArgumentException("Round number exceeds the planned number of rounds");
+        }
+        if (roundResultRepository.findByActivityRequestIdAndRoundNumber(
+                dto.activityRequestId(), dto.roundNumber()).isPresent()) {
+            throw new ConflictException("Result for this round already exists");
         }
 
-        Map<UUID, PlayerProfile> profiles = new HashMap<>();
-        dto.players().stream()
-                .map(SubmitRoundResultDto.PlayerResultEntry::userId)
-                .sorted()
-                .forEach(userId -> profiles.put(
-                        userId, playerProfileService.requireProfileForUpdate(userId)));
-
-        Map<UUID, PlayerSportStats> statsByUser = new HashMap<>();
-        Map<UUID, Integer> scoresBeforeRound = new HashMap<>();
-        for (SubmitRoundResultDto.PlayerResultEntry player : dto.players()) {
-            PlayerSportStats stats = playerProfileService.getOrCreateSportStats(
-                    profiles.get(player.userId()), dto.sportId());
-            statsByUser.put(player.userId(), stats);
-            scoresBeforeRound.put(player.userId(), stats.getScore());
-        }
-
-        RoundResult round = roundResultRepository.save(RoundResult.builder()
-                .activityRequestId(dto.requestId())
+        List<ShortRequestParticipant> participants = dto.players().stream()
+                .map(player -> participantRepository.findByActivityRequestIdAndUserId(
+                                dto.activityRequestId(), player.userId())
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "Round contains a player outside the request")))
+                .toList();
+        RoundResult round = roundResultRepository.saveAndFlush(RoundResult.builder()
+                .activityRequestId(dto.activityRequestId())
                 .roundNumber(dto.roundNumber())
-                .sportId(dto.sportId())
-                .status(GameResultStatus.CONFIRMED)
+                .status(GameResultStatus.PENDING)
                 .build());
 
-        for (SubmitRoundResultDto.PlayerResultEntry player : dto.players()) {
-            int oldScore = scoresBeforeRound.get(player.userId());
-            double opponentAverage = scoresBeforeRound.entrySet().stream()
-                    .filter(candidate -> !candidate.getKey().equals(player.userId())) // TODO: fix to the average of opponent team, not average of all players
-                    .mapToInt(Map.Entry::getValue)
-                    .average()
-                    .orElse(oldScore);
-            int calculatedChange = calculateRatingChange(
-                    oldScore, opponentAverage, player.outcome());
-            int newScore = Math.max(0, oldScore + calculatedChange);
-            int actualChange = newScore - oldScore;
-
+        for (int index = 0; index < dto.players().size(); index++) {
+            CreateRoundResultDto.PlayerResultEntry player = dto.players().get(index);
             playerRoundResultRepository.save(PlayerRoundResult.builder()
                     .roundResult(round)
-                    .playerProfile(profiles.get(player.userId()))
+                    .requestParticipantId(participants.get(index).getRequestParticipantId())
                     .outcome(player.outcome())
-                    .ratingChange(actualChange)
+                    .ratingChange(0)
                     .build());
-
-            PlayerSportStats stats = statsByUser.get(player.userId());
-            stats.setScore(newScore);
-            switch (player.outcome()) {
-                case WIN -> stats.setWins(stats.getWins() + 1);
-                case LOSS -> stats.setLosses(stats.getLosses() + 1);
-                case DRAW -> stats.setDraws(stats.getDraws() + 1);
-            }
-            playerProfileService.saveSportStats(stats);
-
-            kafkaProducerService.sendGameReplies(
-                    new GameReply(
-                            "CLOSE_REQUEST_RESOLVED",
-                            dto.requestId(),
-                            true,
-                            null
-                    )
-            );
         }
-        return round.getId();
+        return toDetailsDto(round);
     }
 
-    public void validateGameForClosing(CloseRequestDto dto) {
-        List<RoundResult> roundResults = roundResultRepository.findAllByActivityRequestIdOrderByRoundNumberAsc(dto.requestId());
-
-        if (roundResults.size() != dto.expectedRounds()) {
-            kafkaProducerService.sendGameReplies(
-                    new GameReply(
-                            "CLOSE_REQUEST_UNRESOLVED",
-                            dto.requestId(),
-                            false,
-                            "Insufficient number of rounds"
-                    )
-            );
-        }
-
-        kafkaProducerService.sendGameReplies(new GameReply("CLOSE_REQUEST_RESOLVED", dto.requestId(), true, null));
-    }
-
-    @Deprecated(forRemoval = true)
-    private void validateResult(SubmitRoundResultDto dto) {
-        if (dto == null || dto.requestId() == null) {
+    private void validateResult(UUID organizerId, CreateRoundResultDto dto) {
+        if (organizerId == null || dto == null || dto.activityRequestId() == null) {
             throw new IllegalArgumentException("Activity request ID is required");
         }
-        if (dto.sportId() == null || dto.sportId() < 1) {
-            throw new IllegalArgumentException("Sport ID must be positive");
-        }
-        if (dto.roundNumber() < 1) {
+        if (dto.roundNumber() == null || dto.roundNumber() < 1) {
             throw new IllegalArgumentException("Round number must be positive");
         }
         if (dto.players() == null || dto.players().isEmpty()) {
             throw new IllegalArgumentException("At least one player result is required");
         }
         Set<UUID> playerIds = new HashSet<>();
-        for (SubmitRoundResultDto.PlayerResultEntry player : dto.players()) {
+        for (CreateRoundResultDto.PlayerResultEntry player : dto.players()) {
             if (player == null || player.userId() == null || player.outcome() == null) {
                 throw new IllegalArgumentException("Each player needs a user ID and an outcome");
             }
@@ -170,26 +116,33 @@ public class RoundResultService {
         List<RoundResultDetailsDto.PlayerResultDto> players = playerRoundResultRepository
                 .findAllByRoundResult_Id(round.getId()).stream()
                 .map(result -> new RoundResultDetailsDto.PlayerResultDto(
-                        result.getPlayerProfile().getUserId(),
+                        participantRepository.findById(result.getRequestParticipantId())
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                        "Request participant not found")).getUserId(),
                         result.getOutcome(), result.getRatingChange()))
                 .sorted(Comparator.comparing(RoundResultDetailsDto.PlayerResultDto::userId))
                 .toList();
         return new RoundResultDetailsDto(
                 round.getId(), round.getActivityRequestId(), round.getRoundNumber(),
-                round.getSportId(), round.getStatus(), round.getCreatedAt(), players);
+                Long.parseLong(requestRepository.findById(round.getActivityRequestId())
+                        .orElseThrow(() -> new ResourceNotFoundException(
+                                "Activity request not found")).getSportId()),
+                round.getStatus(), round.getCreatedAt(), players);
     }
 
     @Transactional(readOnly = true)
     public List<PlayerRoundHistoryDto> getPlayerMatches(
             UUID userId, Long sportId, int page, int cntPerPage) {
-        return getPlayerHistory(playerProfileService.getProfileId(userId), sportId, page, cntPerPage);
+        if (!participantRepository.existsByUserId(userId)) {
+            throw new ResourceNotFoundException("Player not found");
+        }
+        return getPlayerHistory(userId, sportId, page, cntPerPage);
     }
 
     @Transactional(readOnly = true)
     public Optional<LastGameDto> getLastGame(UUID userId) {
-        UUID profileId = playerProfileService.getProfileId(userId);
         List<PlayerHistoryRow> history = playerRoundResultRepository.findHistory(
-                profileId, null, 1, 0);
+                userId, null, 1, 0);
         if (history.isEmpty()) {
             return Optional.empty();
         }
@@ -197,7 +150,9 @@ public class RoundResultService {
         PlayerHistoryRow last = history.getFirst();
         List<UUID> playerIds = playerRoundResultRepository
                 .findAllByRoundResult_Id(last.roundResultId()).stream()
-                .map(result -> result.getPlayerProfile().getUserId())
+                .map(result -> participantRepository.findById(result.getRequestParticipantId())
+                        .orElseThrow(() -> new ResourceNotFoundException(
+                                "Request participant not found")).getUserId())
                 .sorted()
                 .toList();
         return Optional.of(new LastGameDto(
@@ -209,7 +164,7 @@ public class RoundResultService {
 
     @Transactional(readOnly = true)
     public List<PlayerRoundHistoryDto> getPlayerHistory(
-            UUID profileId, Long sportId, int page, int cntPerPage) {
+            UUID userId, Long sportId, int page, int cntPerPage) {
         if (page < 1) {
             throw new IllegalArgumentException("Page must be at least 1");
         }
@@ -221,7 +176,7 @@ public class RoundResultService {
         }
         long offset = (long) (page - 1) * cntPerPage;
         List<PlayerHistoryRow> rows = playerRoundResultRepository.findHistory(
-                profileId, sportId, cntPerPage, offset);
+                userId, sportId, cntPerPage, offset);
         return rows.stream().map(row ->
                 new PlayerRoundHistoryDto(
                         row.roundResultId(), row.activityRequestId(), row.roundNumber(),
@@ -229,15 +184,4 @@ public class RoundResultService {
                         row.ratingChange(), row.createdAt())).toList();
     }
 
-    /** Placeholder until the team approves the per-sport rating formula. */
-    // TODO: fix in the future
-    private int calculateRatingChange(int playerScore, double opponentAverageScore, GameOutcome outcome) {
-        int k = 0;
-        switch (outcome) {
-            case WIN -> k = 1;
-            case LOSS -> k = -1;
-        }
-
-        return (int) (opponentAverageScore / playerScore * 50) * k;
-    }
 }

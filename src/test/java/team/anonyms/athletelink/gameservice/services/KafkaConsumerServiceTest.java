@@ -2,73 +2,55 @@ package team.anonyms.athletelink.gameservice.services;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import team.anonyms.athletelink.gameservice.dto.SubmitRoundResultDto;
+import team.anonyms.athletelink.gameservice.dto.kafka.ActivityRequestStartedDto;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class KafkaConsumerServiceTest {
-
-    @Mock PlayerProfileService playerProfileService;
-    @Mock RoundResultService roundResultService;
+    @Mock RequestSnapshotService requestSnapshotService;
 
     @Test
-    void authEventsCreateAndDeleteProfiles() {
-        KafkaConsumerService consumer = consumer();
-        UUID userId = UUID.randomUUID();
-
-        consumer.receiveUserChange("{\"userChangeType\":\"CREATE\",\"userId\":\"" + userId + "\"}");
-        consumer.receiveUserChange("{\"userChangeType\":\"DELETE\",\"userId\":\"" + userId + "\"}");
-
-        verify(playerProfileService).createProfile(userId);
-        verify(playerProfileService).deleteProfile(userId);
-    }
-
-    @Test
-    void coreEventProvidesRequestSportRoundAndPlayerOutcomes() {
-        KafkaConsumerService consumer = consumer();
+    void startedRequestEventPassesBothParticipantAndUserIdsToSnapshotService() {
         UUID requestId = UUID.randomUUID();
-        UUID userId = UUID.randomUUID();
+        UUID organizerId = UUID.randomUUID();
+        UUID participantId = UUID.randomUUID();
         String json = """
-                {"type":"ROUND_RESULT","eventId":"%s","requestId":"%s",
-                 "sportId":7,"roundNumber":2,"recordedBy":"%s",
-                 "players":[{"userId":"%s","outcome":"WIN"}]}
-                """.formatted(UUID.randomUUID(), requestId, UUID.randomUUID(), userId);
+                {"type":"ACTIVITY_REQUEST_STARTED","eventId":"%s","requestId":"%s",
+                 "sportId":"7","numberOfRounds":3,"organizerId":"%s",
+                 "participants":[{"participantId":"%s","userId":"%s","role":"ORGANIZER"}]}
+                """.formatted(UUID.randomUUID(), requestId, organizerId, participantId, organizerId);
 
-        consumer.receiveRoundResult(json);
+        new KafkaConsumerService(new ObjectMapper(), requestSnapshotService)
+                .receiveActivityRequestChange(json);
 
-        var captor = org.mockito.ArgumentCaptor.forClass(SubmitRoundResultDto.class);
-        verify(roundResultService).submitRoundResult(captor.capture());
+        ArgumentCaptor<ActivityRequestStartedDto> captor = ArgumentCaptor.forClass(ActivityRequestStartedDto.class);
+        verify(requestSnapshotService).recordStartedRequest(captor.capture());
         assertEquals(requestId, captor.getValue().requestId());
-        assertEquals(2, captor.getValue().roundNumber());
-        assertEquals(userId, captor.getValue().players().getFirst().userId());
+        assertEquals(participantId, captor.getValue().participants().getFirst().participantId());
+        assertEquals(organizerId, captor.getValue().participants().getFirst().userId());
     }
 
     @Test
-    void coreEventAlsoAcceptsSnakeCaseRoundNumber() {
-        KafkaConsumerService consumer = consumer();
-        UUID requestId = UUID.randomUUID();
-        UUID userId = UUID.randomUUID();
-        String json = """
-                {"type":"ROUND_RESULT","eventId":"%s","requestId":"%s",
-                 "sportId":7,"round_number":3,"recordedBy":"%s",
-                 "players":[{"userId":"%s","outcome":"LOSS"}]}
-                """.formatted(UUID.randomUUID(), requestId, UUID.randomUUID(), userId);
-
-        consumer.receiveRoundResult(json);
-
-        var captor = org.mockito.ArgumentCaptor.forClass(SubmitRoundResultDto.class);
-        verify(roundResultService).submitRoundResult(captor.capture());
-        assertEquals(3, captor.getValue().roundNumber());
+    void unrelatedEventIsIgnored() {
+        new KafkaConsumerService(new ObjectMapper(), requestSnapshotService)
+                .receiveActivityRequestChange("{\"type\":\"OTHER_EVENT\"}");
+        verify(requestSnapshotService, never()).recordStartedRequest(org.mockito.ArgumentMatchers.any());
     }
 
-    private KafkaConsumerService consumer() {
-        return new KafkaConsumerService(new ObjectMapper(), playerProfileService, roundResultService);
+    @Test
+    void invalidJsonIsRejected() {
+        assertThrows(IllegalArgumentException.class, () ->
+                new KafkaConsumerService(new ObjectMapper(), requestSnapshotService)
+                        .receiveActivityRequestChange("{broken"));
     }
 }

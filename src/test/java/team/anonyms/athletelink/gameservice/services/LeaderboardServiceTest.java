@@ -30,14 +30,14 @@ class LeaderboardServiceTest {
     @Test
     void leaderboardReadsRequestedPageWithoutSportCatalog() {
         LeaderboardRow second = row(2200, 2);
-        when(statsRepository.findLeaderboard(7L, 1, 1L)).thenReturn(List.of(second));
+        when(statsRepository.findLeaderboard("7", 1, 1L)).thenReturn(List.of(second));
 
         var page = service.getLeaderboard(7L, 2, 1);
         assertEquals(1, page.size());
         assertEquals(2, page.getFirst().place());
         assertEquals("GOLD", page.getFirst().rank().name());
         assertEquals(2000, page.getFirst().rank().scoreMin());
-        verify(statsRepository).findLeaderboard(7L, 1, 1L);
+        verify(statsRepository).findLeaderboard("7", 1, 1L);
     }
     */
 
@@ -52,7 +52,7 @@ class LeaderboardServiceTest {
 
     @Test
     void pagePastEndReturnsEmptyArray() {
-        when(statsRepository.findLeaderboard(7L, 20, 40L)).thenReturn(List.of());
+        when(statsRepository.findLeaderboard("7", 20, 40L)).thenReturn(List.of());
         assertTrue(service.getLeaderboard(7L, 3, 20).isEmpty());
     }
 

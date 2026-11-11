@@ -42,7 +42,7 @@ public class LeaderboardService {
         }
 
         long offset = (long) (page - 1) * cntPerPage;
-        return playerSportStatsRepository.findLeaderboard(sportId, cntPerPage, offset).stream()
+        return playerSportStatsRepository.findLeaderboard(sportId.toString(), cntPerPage, offset).stream()
                 .map(this::toDto)
                 .toList();
     }
