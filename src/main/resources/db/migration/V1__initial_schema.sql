@@ -14,7 +14,8 @@ CREATE TABLE short_activity_request (
     activity_request_id UUID PRIMARY KEY,
     sport_id VARCHAR(100) NOT NULL,
     number_of_rounds INT NOT NULL CHECK (number_of_rounds > 0),
-    organizer_id UUID NOT NULL
+    organizer_id UUID NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE'
 );
 
 CREATE TABLE short_request_participant (

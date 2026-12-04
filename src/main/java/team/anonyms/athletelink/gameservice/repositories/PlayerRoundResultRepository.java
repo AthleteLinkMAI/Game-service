@@ -20,7 +20,7 @@ public interface PlayerRoundResultRepository extends JpaRepository<PlayerRoundRe
                 rr.id AS "roundResultId",
                 rr.activity_request_id AS "activityRequestId",
                 rr.round_number AS "roundNumber",
-                sar.sport_id::bigint AS "sportId",
+                sar.sport_id AS "sportId",
                 prr.outcome::text AS outcome,
                 prr.rating_change AS "ratingChange",
                 rr.created_at AS "createdAt"
@@ -34,15 +34,15 @@ public interface PlayerRoundResultRepository extends JpaRepository<PlayerRoundRe
             WHERE srp.user_id = :userId
               AND rr.status = 'CONFIRMED'::game_result_status
               AND (
-                  CAST(:sportId AS bigint) IS NULL
-                  OR sar.sport_id::bigint = CAST(:sportId AS bigint)
+                  CAST(:sportId AS VARCHAR) IS NULL
+                  OR sar.sport_id = CAST(:sportId AS VARCHAR)
               )
             ORDER BY rr.created_at DESC, rr.id DESC
             LIMIT :limit OFFSET :offset
             """, nativeQuery = true)
     List<PlayerHistoryRow> findHistory(
             @Param("userId") UUID userId,
-            @Param("sportId") Long sportId,
+            @Param("sportId") String sportId,
             @Param("limit") int limit,
             @Param("offset") long offset
     );

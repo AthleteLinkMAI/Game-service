@@ -36,7 +36,7 @@ public class LeaderboardController {
             @ApiResponse(responseCode = "400", description = "Invalid sport ID, page or count per page")
     })
     public ResponseEntity<List<LeaderboardEntryDto>> getLeaderboard(
-            @PathVariable("sportId") Long sportId,
+            @PathVariable("sportId") String sportId,
             @PathVariable("page") int page,
             @PathVariable("cntPerPage") int cntPerPage
     ) {

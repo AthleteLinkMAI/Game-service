@@ -23,6 +23,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Runs against a disposable PostgreSQL database when GAME_PROJECTION_TEST_URL is set. */
 @EnabledIfEnvironmentVariable(named = "GAME_PROJECTION_TEST_URL", matches = ".+")
@@ -48,18 +49,18 @@ class RecordProjectionIntegrationTest {
         UUID playerId = UUID.randomUUID();
         UUID opponentId = UUID.randomUUID();
         playerSportStatsRepository.save(PlayerSportStats.builder()
-                .userId(playerId).sportId("7")
+                .userId(playerId).sportId("Шахматы")
                 .wins(3).losses(1).draws(1).score(2200).build());
         playerSportStatsRepository.save(PlayerSportStats.builder()
-                .userId(playerId).sportId("8")
+                .userId(playerId).sportId("Футбол")
                 .wins(1).losses(2).draws(0).score(1800).build());
         playerSportStatsRepository.save(PlayerSportStats.builder()
-                .userId(opponentId).sportId("7")
+                .userId(opponentId).sportId("Шахматы")
                 .wins(1).losses(3).draws(0).score(1800).build());
 
         UUID requestId = UUID.randomUUID();
         requestRepository.save(ShortActivityRequest.builder().activityRequestId(requestId)
-                .sportId("7").numberOfRounds(3).organizerId(playerId).build());
+                .sportId("Шахматы").numberOfRounds(3).organizerId(playerId).build());
         UUID participantId = UUID.randomUUID();
         participantRepository.save(ShortRequestParticipant.builder()
                 .requestParticipantId(participantId).activityRequestId(requestId)
@@ -78,12 +79,12 @@ class RecordProjectionIntegrationTest {
         assertEquals(new PlayerTotalsRow(4L, 3L, 1L, 2L), totals);
 
         List<LeaderboardRow> leaderboard = playerSportStatsRepository.findLeaderboard(
-                "7", 10, 0);
+                "Шахматы", 10, 0);
         assertEquals(2, leaderboard.size());
         assertEquals(playerId, leaderboard.getFirst().userId());
         assertEquals(2200, leaderboard.getFirst().score());
         assertEquals(1L, leaderboard.getFirst().place());
-        List<LeaderboardRow> secondPage = playerSportStatsRepository.findLeaderboard("7", 1, 1);
+        List<LeaderboardRow> secondPage = playerSportStatsRepository.findLeaderboard("Шахматы", 1, 1);
         assertEquals(opponentId, secondPage.getFirst().userId());
         assertEquals(2L, secondPage.getFirst().place());
 
@@ -93,7 +94,10 @@ class RecordProjectionIntegrationTest {
         assertEquals(requestId, history.getFirst().activityRequestId());
         assertEquals(2, history.getFirst().roundNumber());
         assertEquals("WIN", history.getFirst().outcome());
+        assertEquals("Шахматы", history.getFirst().sportId());
         assertNotNull(history.getFirst().createdAt());
+        assertEquals(1, playerRoundResultRepository.findHistory(playerId, "Шахматы", 10, 0).size());
+        assertTrue(playerRoundResultRepository.findHistory(playerId, "Футбол", 10, 0).isEmpty());
     }
 
     @Test
@@ -110,9 +114,9 @@ class RecordProjectionIntegrationTest {
         entityManager.flush();
         entityManager.clear();
 
-        List<Long> sportIds = playerSportStatsRepository
+        List<String> sportIds = playerSportStatsRepository
                 .findOrderedByUserId(playerId)
-                .stream().map(stats -> Long.parseLong(stats.getSportId())).toList();
-        assertEquals(List.of(13L, 11L, 12L, 10L), sportIds);
+                .stream().map(PlayerSportStats::getSportId).toList();
+        assertEquals(List.of("13", "11", "12", "10"), sportIds);
     }
 }

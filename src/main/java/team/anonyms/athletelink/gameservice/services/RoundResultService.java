@@ -14,6 +14,7 @@ import team.anonyms.athletelink.gameservice.entities.PlayerRoundResult;
 import team.anonyms.athletelink.gameservice.entities.RoundResult;
 import team.anonyms.athletelink.gameservice.enums.GameOutcome;
 import team.anonyms.athletelink.gameservice.enums.GameResultStatus;
+import team.anonyms.athletelink.gameservice.enums.RequestStatus;
 import team.anonyms.athletelink.gameservice.exceptions.ConflictException;
 import team.anonyms.athletelink.gameservice.exceptions.ForbiddenException;
 import team.anonyms.athletelink.gameservice.exceptions.ResourceNotFoundException;
@@ -43,10 +44,15 @@ public class RoundResultService {
     @Transactional
     public RoundResultDetailsDto createRoundResult(UUID organizerId, CreateRoundResultDto dto) {
         validateResult(organizerId, dto);
-        ShortActivityRequest request = requestRepository.findById(dto.activityRequestId())
-                .orElseThrow(() -> new ResourceNotFoundException("Activity request not found"));
+        ShortActivityRequest request = requestRepository.findById(dto.activityRequestId()).orElseThrow(
+                () -> new ResourceNotFoundException("Activity request not found")
+        );
+
         if (!request.getOrganizerId().equals(organizerId)) {
             throw new ForbiddenException("Only the organizer may submit round results");
+        }
+        if (request.getStatus() != RequestStatus.ACTIVE) {
+            throw new ConflictException("The game is already finished");
         }
         if (dto.roundNumber() > request.getNumberOfRounds()) {
             throw new IllegalArgumentException("Round number exceeds the planned number of rounds");
@@ -58,10 +64,11 @@ public class RoundResultService {
 
         List<ShortRequestParticipant> participants = dto.players().stream()
                 .map(player -> participantRepository.findByActivityRequestIdAndUserId(
-                                dto.activityRequestId(), player.userId())
-                        .orElseThrow(() -> new IllegalArgumentException(
-                                "Round contains a player outside the request")))
-                .toList();
+                        dto.activityRequestId(), player.userId()
+                        ).orElseThrow(
+                                () -> new IllegalArgumentException("Round contains a player outside the request"))
+                ).toList();
+
         RoundResult round = roundResultRepository.saveAndFlush(RoundResult.builder()
                 .activityRequestId(dto.activityRequestId())
                 .roundNumber(dto.roundNumber())
@@ -77,6 +84,7 @@ public class RoundResultService {
                     .ratingChange(0)
                     .build());
         }
+
         return toDetailsDto(round);
     }
 
@@ -112,7 +120,7 @@ public class RoundResultService {
         return rounds.stream().map(this::toDetailsDto).toList();
     }
 
-    private RoundResultDetailsDto toDetailsDto(RoundResult round) {
+    public RoundResultDetailsDto toDetailsDto(RoundResult round) {
         List<RoundResultDetailsDto.PlayerResultDto> players = playerRoundResultRepository
                 .findAllByRoundResult_Id(round.getId()).stream()
                 .map(result -> new RoundResultDetailsDto.PlayerResultDto(
@@ -124,15 +132,15 @@ public class RoundResultService {
                 .toList();
         return new RoundResultDetailsDto(
                 round.getId(), round.getActivityRequestId(), round.getRoundNumber(),
-                Long.parseLong(requestRepository.findById(round.getActivityRequestId())
+                requestRepository.findById(round.getActivityRequestId())
                         .orElseThrow(() -> new ResourceNotFoundException(
-                                "Activity request not found")).getSportId()),
+                                "Activity request not found")).getSportId(),
                 round.getStatus(), round.getCreatedAt(), players);
     }
 
     @Transactional(readOnly = true)
     public List<PlayerRoundHistoryDto> getPlayerMatches(
-            UUID userId, Long sportId, int page, int cntPerPage) {
+            UUID userId, String sportId, int page, int cntPerPage) {
         if (!participantRepository.existsByUserId(userId)) {
             throw new ResourceNotFoundException("Player not found");
         }
@@ -164,19 +172,18 @@ public class RoundResultService {
 
     @Transactional(readOnly = true)
     public List<PlayerRoundHistoryDto> getPlayerHistory(
-            UUID userId, Long sportId, int page, int cntPerPage) {
+            UUID userId, String sportId, int page, int cntPerPage) {
         if (page < 1) {
             throw new IllegalArgumentException("Page must be at least 1");
         }
         if (cntPerPage < 1 || cntPerPage > MAX_PAGE_SIZE) {
             throw new IllegalArgumentException("Count per page must be between 1 and " + MAX_PAGE_SIZE);
         }
-        if (sportId != null && sportId < 1) {
-            throw new IllegalArgumentException("Sport ID must be positive");
-        }
+        // an empty filter (?sportId=) means all sports, like a missing one
+        String sportFilter = sportId == null || sportId.isBlank() ? null : sportId;
         long offset = (long) (page - 1) * cntPerPage;
         List<PlayerHistoryRow> rows = playerRoundResultRepository.findHistory(
-                userId, sportId, cntPerPage, offset);
+                userId, sportFilter, cntPerPage, offset);
         return rows.stream().map(row ->
                 new PlayerRoundHistoryDto(
                         row.roundResultId(), row.activityRequestId(), row.roundNumber(),

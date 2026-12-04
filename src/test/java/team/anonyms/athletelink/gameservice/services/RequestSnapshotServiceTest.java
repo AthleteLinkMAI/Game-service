@@ -10,6 +10,7 @@ import team.anonyms.athletelink.gameservice.dto.kafka.ActivityRequestStartedDto;
 import team.anonyms.athletelink.gameservice.entities.ShortActivityRequest;
 import team.anonyms.athletelink.gameservice.entities.ShortRequestParticipant;
 import team.anonyms.athletelink.gameservice.enums.ParticipantRole;
+import team.anonyms.athletelink.gameservice.enums.RequestStatus;
 import team.anonyms.athletelink.gameservice.repositories.ShortActivityRequestRepository;
 import team.anonyms.athletelink.gameservice.repositories.ShortRequestParticipantRepository;
 
@@ -49,7 +50,8 @@ class RequestSnapshotServiceTest {
 
         ArgumentCaptor<ShortActivityRequest> requestCaptor = ArgumentCaptor.forClass(ShortActivityRequest.class);
         verify(requestRepository).save(requestCaptor.capture());
-        assertEquals("7", requestCaptor.getValue().getSportId());
+        assertEquals("Настольный теннис", requestCaptor.getValue().getSportId());
+        assertEquals(RequestStatus.ACTIVE, requestCaptor.getValue().getStatus());
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<ShortRequestParticipant>> captor = ArgumentCaptor.forClass(List.class);
         verify(participantRepository).saveAll(captor.capture());
@@ -84,9 +86,21 @@ class RequestSnapshotServiceTest {
         verifyNoInteractions(requestRepository, participantRepository);
     }
 
+    @Test
+    void blankSportIdIsRejected() {
+        UUID organizerId = UUID.randomUUID();
+        var event = new ActivityRequestStartedDto(ActivityRequestStartedDto.TYPE, UUID.randomUUID(),
+                UUID.randomUUID(), " ", 3, organizerId, List.of(
+                        new ActivityRequestStartedDto.Participant(
+                                UUID.randomUUID(), organizerId, ParticipantRole.ORGANIZER)));
+        assertThrows(IllegalArgumentException.class, () -> service.recordStartedRequest(event));
+        verifyNoInteractions(requestRepository, participantRepository);
+    }
+
+    // core-service identifies a sport by its name
     private ActivityRequestStartedDto event(
             UUID requestId, UUID organizerId, List<ActivityRequestStartedDto.Participant> participants) {
         return new ActivityRequestStartedDto(ActivityRequestStartedDto.TYPE, UUID.randomUUID(),
-                requestId, "7", 3, organizerId, participants);
+                requestId, "Настольный теннис", 3, organizerId, participants);
     }
 }

@@ -11,7 +11,7 @@ public record PlayerRoundHistoryDto(
         UUID roundResultId,
         UUID activityRequestId,
         int roundNumber,
-        Long sportId,
+        String sportId,
         GameOutcome outcome,
         Integer ratingChange,
         Instant createdAt

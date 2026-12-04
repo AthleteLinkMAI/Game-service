@@ -17,6 +17,6 @@ public class KafkaProducerService {
     private final KafkaTopicsProperties topics;
 
     public CompletableFuture<SendResult<UUID, Object>> sendRequestStatusChanged(RequestStatusChangedDto event) {
-        return kafkaTemplate.send(topics.closeRequests(), event.requestId(), event);
+        return kafkaTemplate.send(topics.gameReplies(), event.requestId(), event);
     }
 }

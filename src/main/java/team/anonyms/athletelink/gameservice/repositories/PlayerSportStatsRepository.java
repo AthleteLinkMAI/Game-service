@@ -35,7 +35,7 @@ public interface PlayerSportStatsRepository
             @Param("userId") UUID userId, @Param("sportId") String sportId);
 
     @Query(value = "SELECT * FROM player_sport_stats WHERE user_id = :userId "
-            + "ORDER BY score DESC, wins DESC, sport_id::bigint ASC", nativeQuery = true)
+            + "ORDER BY score DESC, wins DESC, sport_id ASC", nativeQuery = true)
     List<PlayerSportStats> findOrderedByUserId(
             @Param("userId") UUID userId
     );

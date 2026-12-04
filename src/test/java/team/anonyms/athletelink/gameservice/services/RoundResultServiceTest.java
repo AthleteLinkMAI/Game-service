@@ -14,6 +14,7 @@ import team.anonyms.athletelink.gameservice.entities.ShortActivityRequest;
 import team.anonyms.athletelink.gameservice.entities.ShortRequestParticipant;
 import team.anonyms.athletelink.gameservice.enums.GameOutcome;
 import team.anonyms.athletelink.gameservice.enums.GameResultStatus;
+import team.anonyms.athletelink.gameservice.enums.RequestStatus;
 import team.anonyms.athletelink.gameservice.exceptions.ConflictException;
 import team.anonyms.athletelink.gameservice.exceptions.ForbiddenException;
 import team.anonyms.athletelink.gameservice.repositories.PlayerRoundResultRepository;
@@ -67,7 +68,7 @@ class RoundResultServiceTest {
 
         assertEquals(GameResultStatus.PENDING, response.status());
         assertEquals(0, response.players().size());
-        assertEquals(7L, response.sportId());
+        assertEquals("Шахматы", response.sportId());
         ArgumentCaptor<PlayerRoundResult> playerResult = ArgumentCaptor.forClass(PlayerRoundResult.class);
         verify(playerRoundResultRepository).save(playerResult.capture());
         assertEquals(0, playerResult.getValue().getRatingChange());
@@ -98,20 +99,43 @@ class RoundResultServiceTest {
     }
 
     @Test
+    void finishedGameAcceptsNoResults() {
+        UUID requestId = UUID.randomUUID();
+        UUID organizerId = UUID.randomUUID();
+        ShortActivityRequest finished = request(requestId, organizerId);
+        finished.setStatus(RequestStatus.COMPLETED);
+        when(requestRepository.findById(requestId)).thenReturn(Optional.of(finished));
+
+        assertThrows(ConflictException.class,
+                () -> service.createRoundResult(organizerId, result(requestId, UUID.randomUUID())));
+        verify(roundResultRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
     void historyUsesRequestedPageAndSport() {
         UUID userId = UUID.randomUUID();
         UUID requestId = UUID.randomUUID();
         PlayerHistoryRow row = new PlayerHistoryRow(UUID.randomUUID(), requestId, 2,
-                7L, "WIN", 0, Instant.parse("2026-11-11T12:00:00Z"));
+                "Шахматы", "WIN", 0, Instant.parse("2026-11-11T12:00:00Z"));
         when(participantRepository.existsByUserId(userId)).thenReturn(true);
-        when(playerRoundResultRepository.findHistory(userId, 7L, 1, 1L))
+        when(playerRoundResultRepository.findHistory(userId, "Шахматы", 1, 1L))
                 .thenReturn(List.of(row));
 
-        var response = service.getPlayerMatches(userId, 7L, 2, 1);
+        var response = service.getPlayerMatches(userId, "Шахматы", 2, 1);
 
         assertEquals(1, response.size());
         assertEquals(requestId, response.getFirst().activityRequestId());
-        verify(playerRoundResultRepository).findHistory(userId, 7L, 1, 1L);
+        assertEquals("Шахматы", response.getFirst().sportId());
+        verify(playerRoundResultRepository).findHistory(userId, "Шахматы", 1, 1L);
+    }
+
+    @Test
+    void emptySportFilterReadsAllSports() {
+        UUID userId = UUID.randomUUID();
+        when(participantRepository.existsByUserId(userId)).thenReturn(true);
+
+        assertTrue(service.getPlayerMatches(userId, "", 1, 20).isEmpty());
+        verify(playerRoundResultRepository).findHistory(userId, null, 20, 0L);
     }
 
     @Test
@@ -123,7 +147,7 @@ class RoundResultServiceTest {
 
     private ShortActivityRequest request(UUID requestId, UUID organizerId) {
         return ShortActivityRequest.builder().activityRequestId(requestId)
-                .organizerId(organizerId).sportId("7").numberOfRounds(3).build();
+                .organizerId(organizerId).sportId("Шахматы").numberOfRounds(3).build();
     }
 
     private ShortRequestParticipant participant(UUID requestId, UUID userId) {

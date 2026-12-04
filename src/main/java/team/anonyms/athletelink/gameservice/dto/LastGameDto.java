@@ -12,7 +12,7 @@ public record LastGameDto(
         UUID roundResultId,
         UUID activityRequestId,
         int roundNumber,
-        Long sportId,
+        String sportId,
         GameOutcome outcome,
         @Schema(description = "Time the result was recorded, not the date the game was played")
         Instant createdAt,

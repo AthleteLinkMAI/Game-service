@@ -12,6 +12,8 @@ import team.anonyms.athletelink.gameservice.enums.GameOutcome;
 import team.anonyms.athletelink.gameservice.enums.GameResultStatus;
 import team.anonyms.athletelink.gameservice.enums.ParticipantRole;
 import team.anonyms.athletelink.gameservice.enums.RequestStatus;
+import team.anonyms.athletelink.gameservice.exceptions.ConflictException;
+import team.anonyms.athletelink.gameservice.exceptions.ResourceNotFoundException;
 import team.anonyms.athletelink.gameservice.services.RequestSnapshotService;
 import team.anonyms.athletelink.gameservice.services.RoundResultService;
 import team.anonyms.athletelink.gameservice.services.VoteService;
@@ -21,6 +23,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @EnabledIfEnvironmentVariable(named = "GAME_PROJECTION_TEST_URL", matches = ".+")
@@ -40,6 +43,7 @@ class VotingPersistenceIntegrationTest {
     @Autowired PlayerRoundResultRepository playerRoundResultRepository;
     @Autowired PlayerSportStatsRepository statsRepository;
     @Autowired RequestStatusOutboxRepository outboxRepository;
+    @Autowired ShortActivityRequestRepository requestRepository;
 
     @Test
     void startedRequestRoundAndVoteKeepUserAndParticipantIdsLinked() {
@@ -69,13 +73,15 @@ class VotingPersistenceIntegrationTest {
 
         var votes = voteService.getVotes(playerUserId, requestId);
         assertEquals(1, votes.size());
-        assertEquals(playerParticipantId, votes.getFirst().voterId());
+        // stored per participant, exposed as the user ID
+        assertEquals(playerUserId, votes.getFirst().voterId());
         assertTrue(voteRepository.findByActivityRequestIdAndRoundNumberAndVoterId(
                 requestId, 1, playerParticipantId).isPresent());
         assertEquals(GameResultStatus.PENDING,
                 roundResultService.getRoundResultsByActivityRequestId(requestId).getFirst().status());
 
-        voteService.castVote(organizerUserId, new VoteToCreateDto(requestId, 1, false));
+        // 2:0 is a clear majority; a margin of one vote or less would be a conflict
+        voteService.castVote(organizerUserId, new VoteToCreateDto(requestId, 1, true));
         var confirmed = roundResultService.getRoundResultsByActivityRequestId(requestId).getFirst();
         assertEquals(GameResultStatus.CONFIRMED, confirmed.status());
         assertEquals(50, confirmed.players().stream()
@@ -91,7 +97,7 @@ class VotingPersistenceIntegrationTest {
     }
 
     @Test
-    void majorityAgainstDisputesRoundWithoutChangingStatistics() {
+    void oneVoteMajorityAgainstDisputesRoundWithoutChangingStatistics() {
         UUID requestId = UUID.randomUUID();
         UUID organizer = UUID.randomUUID();
         UUID player1 = UUID.randomUUID();
@@ -141,6 +147,9 @@ class VotingPersistenceIntegrationTest {
         }
 
         assertTrue(outboxRepository.existsByRequestId(requestId));
+        assertEquals(RequestStatus.COMPLETED, requestRepository.findById(requestId).orElseThrow().getStatus());
+        assertThrows(ConflictException.class, () -> roundResultService.createRoundResult(organizer,
+                new CreateRoundResultDto(requestId, 1, List.of(player(organizer, GameOutcome.WIN)))));
         assertEquals(RequestStatus.COMPLETED,
                 outboxRepository.findAll().stream()
                         .filter(event -> event.getRequestId().equals(requestId))
@@ -151,6 +160,38 @@ class VotingPersistenceIntegrationTest {
                 .orElseThrow().getWins());
         assertEquals(2, statsRepository.findByUserIdAndSportId(player, "7")
                 .orElseThrow().getLosses());
+    }
+
+    @Test
+    void clearRejectionDiscardsRoundSoOrganizerSubmitsItAgain() {
+        UUID requestId = UUID.randomUUID();
+        UUID organizer = UUID.randomUUID();
+        UUID player = UUID.randomUUID();
+        requestSnapshotService.recordStartedRequest(new ActivityRequestStartedDto(
+                ActivityRequestStartedDto.TYPE, UUID.randomUUID(), requestId, "Настольный теннис", 1,
+                organizer, List.of(
+                        participant(organizer, ParticipantRole.ORGANIZER),
+                        participant(player, ParticipantRole.PLAYER))));
+        roundResultService.createRoundResult(organizer, new CreateRoundResultDto(requestId, 1,
+                List.of(player(organizer, GameOutcome.WIN), player(player, GameOutcome.LOSS))));
+
+        // 0:2 needs no admin: the round is dropped together with its votes
+        voteService.castVote(organizer, new VoteToCreateDto(requestId, 1, false));
+        voteService.castVote(player, new VoteToCreateDto(requestId, 1, false));
+        assertThrows(ResourceNotFoundException.class,
+                () -> roundResultService.getRoundResultsByActivityRequestId(requestId));
+        assertTrue(voteService.getVotes(player, requestId).isEmpty());
+        assertTrue(statsRepository.findByUserIdAndSportId(organizer, "Настольный теннис").isEmpty());
+
+        roundResultService.createRoundResult(organizer, new CreateRoundResultDto(requestId, 1,
+                List.of(player(organizer, GameOutcome.LOSS), player(player, GameOutcome.WIN))));
+        voteService.castVote(organizer, new VoteToCreateDto(requestId, 1, true));
+        voteService.castVote(player, new VoteToCreateDto(requestId, 1, true));
+        var confirmed = roundResultService.getRoundResultsByActivityRequestId(requestId).getFirst();
+        assertEquals(GameResultStatus.CONFIRMED, confirmed.status());
+        assertEquals("Настольный теннис", confirmed.sportId());
+        assertEquals(1, statsRepository.findByUserIdAndSportId(player, "Настольный теннис")
+                .orElseThrow().getWins());
     }
 
     private ActivityRequestStartedDto.Participant participant(UUID userId, ParticipantRole role) {

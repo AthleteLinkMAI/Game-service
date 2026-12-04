@@ -21,7 +21,7 @@ public class KafkaConfiguration {
     }
 
     @Bean
-    public NewTopic closeRequestsTopic(KafkaTopicsProperties topic) {
-        return TopicBuilder.name(topic.closeRequests()).partitions(3).replicas(1).build();
+    public NewTopic gameRepliesTopic(KafkaTopicsProperties topic) {
+        return TopicBuilder.name(topic.gameReplies()).partitions(3).replicas(1).build();
     }
 }

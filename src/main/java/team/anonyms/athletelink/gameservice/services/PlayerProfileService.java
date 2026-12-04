@@ -37,10 +37,10 @@ public class PlayerProfileService {
     }
 
     @Transactional(readOnly = true)
-    public PlayerSportDetailsDto getSportDetails(UUID userId, Long sportId) {
+    public PlayerSportDetailsDto getSportDetails(UUID userId, String sportId) {
         requireKnownUser(userId);
         PlayerSportStats stats = playerSportStatsRepository
-                .findByUserIdAndSportId(userId, sportId.toString())
+                .findByUserIdAndSportId(userId, sportId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Player has no statistics for this sport"));
         RankTiers.Tier tier = RankTiers.findByScore(stats.getScore());
@@ -48,7 +48,7 @@ public class PlayerProfileService {
         return new PlayerSportDetailsDto(userId, sportId,
                 stats.getWins() + stats.getLosses() + stats.getDraws(),
                 stats.getWins(), stats.getLosses(), stats.getDraws(), stats.getScore(),
-                playerSportStatsRepository.countPlayersAhead(sportId.toString(), stats.getScore()) + 1,
+                playerSportStatsRepository.countPlayersAhead(sportId, stats.getScore()) + 1,
                 rank);
     }
 
@@ -64,7 +64,7 @@ public class PlayerProfileService {
                 : Math.round(best.getWins() * 1000.0 / roundsPlayed) / 10.0;
         int score = best.getScore();
         RankTiers.Tier tier = RankTiers.findByScore(score);
-        return Optional.of(new BestSportDto(Long.parseLong(best.getSportId()), score,
+        return Optional.of(new BestSportDto(best.getSportId(), score,
                 RankTiers.nextRankScore(score),
                 playerSportStatsRepository.countPlayersAhead(best.getSportId(), score) + 1,
                 best.getWins(), winRatePercent,
@@ -76,7 +76,7 @@ public class PlayerProfileService {
         return getOrderedSportStats(userId).stream().skip(1).map(stats -> {
             int score = stats.getScore();
             RankTiers.Tier tier = RankTiers.findByScore(score);
-            return new OtherSportDto(Long.parseLong(stats.getSportId()), score,
+            return new OtherSportDto(stats.getSportId(), score,
                     RankTiers.nextRankScore(score),
                     new RankDto(tier.name().name(), tier.tier(), tier.scoreMin(), tier.scoreMax()));
         }).toList();

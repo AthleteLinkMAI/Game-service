@@ -33,7 +33,7 @@ class RoundResultPostControllerTest {
         UUID playerId = UUID.randomUUID();
         when(service.createRoundResult(org.mockito.ArgumentMatchers.eq(organizerId),
                 org.mockito.ArgumentMatchers.any())).thenReturn(new RoundResultDetailsDto(
-                UUID.randomUUID(), requestId, 1, 7L, GameResultStatus.PENDING,
+                UUID.randomUUID(), requestId, 1, "Шахматы", GameResultStatus.PENDING,
                 Instant.parse("2026-11-11T12:00:00Z"),
                 List.of(new RoundResultDetailsDto.PlayerResultDto(playerId, GameOutcome.WIN, 0))));
 

@@ -8,7 +8,7 @@ public record PlayerHistoryRow(
         UUID roundResultId,
         UUID activityRequestId,
         Integer roundNumber,
-        Long sportId,
+        String sportId,
         String outcome,
         Integer ratingChange,
         Instant createdAt

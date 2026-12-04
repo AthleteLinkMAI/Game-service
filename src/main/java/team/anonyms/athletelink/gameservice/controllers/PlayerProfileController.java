@@ -68,7 +68,7 @@ public class PlayerProfileController {
     })
     public ResponseEntity<PlayerSportDetailsDto> getSportDetails(
             @PathVariable("userId") UUID userId,
-            @PathVariable("sportId") Long sportId
+            @PathVariable("sportId") String sportId
     ) {
         log.atInfo()
                 .setMessage("API endpoint is called")
@@ -139,7 +139,7 @@ public class PlayerProfileController {
     })
     public ResponseEntity<List<PlayerRoundHistoryDto>> getMatches(
             @PathVariable("userId") UUID userId,
-            @RequestParam(name = "sportId", required = false) Long sportId,
+            @RequestParam(name = "sportId", required = false) String sportId,
             @PathVariable("page") int page,
             @PathVariable("cntPerPage") int cntPerPage
     ) {

@@ -30,7 +30,7 @@ public class RequestSnapshotService {
 
         requestRepository.save(ShortActivityRequest.builder()
                 .activityRequestId(event.requestId())
-                .sportId(Long.toString(Long.parseLong(event.sportId())))
+                .sportId(event.sportId())
                 .numberOfRounds(event.numberOfRounds())
                 .organizerId(event.organizerId())
                 .build());
@@ -50,17 +50,10 @@ public class RequestSnapshotService {
     private void validate(ActivityRequestStartedDto event) {
         if (event == null || !ActivityRequestStartedDto.TYPE.equals(event.type())
                 || event.eventId() == null || event.requestId() == null
-                || event.organizerId() == null || event.sportId() == null
+                || event.organizerId() == null || event.sportId() == null || event.sportId().isBlank()
                 || event.numberOfRounds() < 1 || event.participants() == null
                 || event.participants().isEmpty()) {
             throw new IllegalArgumentException("Invalid activity request started event");
-        }
-        try {
-            if (Long.parseLong(event.sportId()) < 1) {
-                throw new IllegalArgumentException("Sport ID must be positive");
-            }
-        } catch (NumberFormatException exception) {
-            throw new IllegalArgumentException("Sport ID must contain a positive number", exception);
         }
 
         Set<UUID> participantIds = new HashSet<>();

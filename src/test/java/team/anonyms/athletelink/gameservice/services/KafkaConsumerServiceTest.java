@@ -26,7 +26,7 @@ class KafkaConsumerServiceTest {
         UUID participantId = UUID.randomUUID();
         String json = """
                 {"type":"ACTIVITY_REQUEST_STARTED","eventId":"%s","requestId":"%s",
-                 "sportId":"7","numberOfRounds":3,"organizerId":"%s",
+                 "sportId":"Шахматы","numberOfRounds":3,"organizerId":"%s",
                  "participants":[{"participantId":"%s","userId":"%s","role":"ORGANIZER"}]}
                 """.formatted(UUID.randomUUID(), requestId, organizerId, participantId, organizerId);
 
@@ -36,6 +36,7 @@ class KafkaConsumerServiceTest {
         ArgumentCaptor<ActivityRequestStartedDto> captor = ArgumentCaptor.forClass(ActivityRequestStartedDto.class);
         verify(requestSnapshotService).recordStartedRequest(captor.capture());
         assertEquals(requestId, captor.getValue().requestId());
+        assertEquals("Шахматы", captor.getValue().sportId());
         assertEquals(participantId, captor.getValue().participants().getFirst().participantId());
         assertEquals(organizerId, captor.getValue().participants().getFirst().userId());
     }

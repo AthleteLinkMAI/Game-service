@@ -32,17 +32,17 @@ public class LeaderboardService {
      */
     @Transactional(readOnly = true)
     public List<LeaderboardEntryDto> getLeaderboard(
-            Long sportId,
+            String sportId,
             int page,
             int cntPerPage
     ) {
         validatePage(page, cntPerPage);
-        if (sportId == null || sportId < 1) {
-            throw new IllegalArgumentException("Sport ID must be positive");
+        if (sportId == null || sportId.isBlank()) {
+            throw new IllegalArgumentException("Sport ID is required");
         }
 
         long offset = (long) (page - 1) * cntPerPage;
-        return playerSportStatsRepository.findLeaderboard(sportId.toString(), cntPerPage, offset).stream()
+        return playerSportStatsRepository.findLeaderboard(sportId, cntPerPage, offset).stream()
                 .map(this::toDto)
                 .toList();
     }

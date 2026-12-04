@@ -73,6 +73,9 @@ public class VoteService {
             }
             throw new ConflictException("This player has already voted differently");
         }
+        if (request.getStatus() != RequestStatus.ACTIVE) {
+            throw new ConflictException("The game is already finished");
+        }
         if (round.getStatus() != GameResultStatus.PENDING) {
             throw new ConflictException("Voting is closed for this round");
         }
@@ -103,11 +106,28 @@ public class VoteService {
                 request.getActivityRequestId(), roundNumber)
                 .orElseThrow(() -> new ResourceNotFoundException("Round result not found"));
         long yesVotes = votes.stream().filter(Vote::isAgreed).count();
-        if (yesVotes < votes.size() - yesVotes) {
+        long margin = yesVotes - (votes.size() - yesVotes);
+        if (margin >= 2) {
+            confirmRound(request, round, playerResults);
+        } else if (margin <= -2) {
+            // clearly rejected (e.g. 0:2): the organizer enters the result again and everyone re-votes
+            discardRound(round);
+        } else {
+            // a margin of one vote or less is a conflict that an admin resolves
             round.setStatus(GameResultStatus.DISPUTED);
-            return;
         }
+    }
 
+    /** Removes a round with its votes, so the organizer can submit its result again. */
+    public void discardRound(RoundResult round) {
+        voteRepository.deleteAll(voteRepository.findAllByActivityRequestIdAndRoundNumber(
+                round.getActivityRequestId(), round.getRoundNumber()));
+        playerRoundResultRepository.deleteAll(playerRoundResultRepository.findAllByRoundResult_Id(round.getId()));
+        roundResultRepository.delete(round);
+    }
+
+    /** Applies the round's rating changes, confirms it and completes the request after its last round. */
+    public void confirmRound(ShortActivityRequest request, RoundResult round, List<PlayerRoundResult> playerResults) {
         applyConfirmedResult(request.getSportId(), playerResults);
         round.setStatus(GameResultStatus.CONFIRMED);
         roundResultRepository.flush();
@@ -116,7 +136,8 @@ public class VoteService {
                         request.getActivityRequestId());
         if (rounds.size() == request.getNumberOfRounds()
                 && rounds.stream().allMatch(item -> item.getStatus() == GameResultStatus.CONFIRMED)
-                && !outboxRepository.existsByRequestId(request.getActivityRequestId())) {
+                && request.getStatus() == RequestStatus.ACTIVE) {
+            request.setStatus(RequestStatus.COMPLETED);
             outboxRepository.save(RequestStatusOutbox.builder()
                     .eventId(UUID.randomUUID())
                     .requestId(request.getActivityRequestId())
@@ -172,10 +193,19 @@ public class VoteService {
         }
         requireRequest(requestId);
         requireParticipant(requestId, userId);
-        return voteRepository.findAllByActivityRequestIdOrderByRoundNumberAscIdAsc(requestId)
+        return toVoteDtos(requestId,
+                voteRepository.findAllByActivityRequestIdOrderByRoundNumberAscIdAsc(requestId));
+    }
+
+    /** Votes are stored per request participant; clients identify voters by user ID. */
+    public List<VoteDto> toVoteDtos(UUID requestId, List<Vote> votes) {
+        Map<UUID, UUID> userIdByParticipantId = participantRepository.findAllByActivityRequestId(requestId)
                 .stream()
-                .map(vote -> new VoteDto(vote.getId(), vote.getActivityRequestId(),
-                        vote.getRoundNumber(), vote.getVoterId(), vote.isAgreed()))
+                .collect(Collectors.toMap(ShortRequestParticipant::getRequestParticipantId,
+                        ShortRequestParticipant::getUserId));
+        return votes.stream()
+                .map(vote -> new VoteDto(vote.getId(), vote.getActivityRequestId(), vote.getRoundNumber(),
+                        userIdByParticipantId.get(vote.getVoterId()), vote.isAgreed()))
                 .toList();
     }
 

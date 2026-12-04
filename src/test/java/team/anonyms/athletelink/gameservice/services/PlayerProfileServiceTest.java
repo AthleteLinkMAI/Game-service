@@ -41,13 +41,14 @@ class PlayerProfileServiceTest {
     }
 
     @Test
-    void sportDetailsUsesUserIdAndNumericSportId() {
+    void sportDetailsUseUserIdAndSportName() {
         UUID userId = UUID.randomUUID();
         when(participantRepository.existsByUserId(userId)).thenReturn(true);
-        when(statsRepository.findByUserIdAndSportId(userId, "7"))
-                .thenReturn(Optional.of(stats(userId, "7", 2200, 5, 2, 1)));
-        when(statsRepository.countPlayersAhead("7", 2200)).thenReturn(6L);
-        var response = service.getSportDetails(userId, 7L);
+        when(statsRepository.findByUserIdAndSportId(userId, "Шахматы"))
+                .thenReturn(Optional.of(stats(userId, "Шахматы", 2200, 5, 2, 1)));
+        when(statsRepository.countPlayersAhead("Шахматы", 2200)).thenReturn(6L);
+        var response = service.getSportDetails(userId, "Шахматы");
+        assertEquals("Шахматы", response.sportId());
         assertEquals(8, response.roundsPlayed());
         assertEquals(7, response.leaderboardPlace());
     }
@@ -57,14 +58,14 @@ class PlayerProfileServiceTest {
         UUID userId = UUID.randomUUID();
         when(participantRepository.existsByUserId(userId)).thenReturn(true);
         when(statsRepository.findOrderedByUserId(userId)).thenReturn(List.of(
-                stats(userId, "7", 2200, 3, 1, 1),
-                stats(userId, "8", 1900, 2, 1, 0)));
-        when(statsRepository.countPlayersAhead("7", 2200)).thenReturn(6L);
+                stats(userId, "Шахматы", 2200, 3, 1, 1),
+                stats(userId, "Футбол", 1900, 2, 1, 0)));
+        when(statsRepository.countPlayersAhead("Шахматы", 2200)).thenReturn(6L);
         var best = service.getBestSport(userId).orElseThrow();
-        assertEquals(7L, best.sportId());
+        assertEquals("Шахматы", best.sportId());
         assertEquals(60.0, best.winRatePercent());
         assertEquals(7, best.leaderboardPlace());
-        assertEquals(List.of(8L), service.getOtherSports(userId).stream()
+        assertEquals(List.of("Футбол"), service.getOtherSports(userId).stream()
                 .map(sport -> sport.sportId()).toList());
     }
 
