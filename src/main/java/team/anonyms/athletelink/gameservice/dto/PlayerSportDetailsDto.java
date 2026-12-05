@@ -10,8 +10,8 @@ public record PlayerSportDetailsDto(
         @Schema(description = "User ID")
         UUID userId,
 
-        @Schema(description = "Sport ID", example = "1")
-        Long sportId,
+        @Schema(description = "Sport ID (the sport name)", example = "Футбол")
+        String sportId,
 
         @Schema(description = "Rounds played in this sport", example = "8")
         int roundsPlayed,

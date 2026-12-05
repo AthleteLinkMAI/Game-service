@@ -44,12 +44,12 @@ class PlayerProfileControllerTest {
     void bestSportRouteReturnsSportSpecificStatistics() throws Exception {
         UUID userId = UUID.randomUUID();
         when(playerProfileService.getBestSport(userId)).thenReturn(Optional.of(
-                new BestSportDto(7L, 2200, 2500, 3L, 5, 62.5,
+                new BestSportDto("Шахматы", 2200, 2500, 3L, 5, 62.5,
                         new RankDto("GOLD", 1, 2000, 2499))));
 
         mvc.perform(get("/players/{userId}/best-sport", userId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.sportId").value(7))
+                .andExpect(jsonPath("$.sportId").value("Шахматы"))
                 .andExpect(jsonPath("$.nextRankScore").value(2500))
                 .andExpect(jsonPath("$.leaderboardPlace").value(3))
                 .andExpect(jsonPath("$.winRatePercent").value(62.5));
@@ -73,7 +73,7 @@ class PlayerProfileControllerTest {
         UUID userId = UUID.randomUUID();
         UUID requestId = UUID.randomUUID();
         when(roundResultService.getLastGame(userId)).thenReturn(Optional.of(
-                new LastGameDto(UUID.randomUUID(), requestId, 2, 7L, GameOutcome.WIN,
+                new LastGameDto(UUID.randomUUID(), requestId, 2, "Шахматы", GameOutcome.WIN,
                         Instant.parse("2026-10-20T10:00:00Z"), List.of(userId))));
 
         mvc.perform(get("/players/{userId}/last-game", userId))
@@ -99,13 +99,13 @@ class PlayerProfileControllerTest {
     void matchesUsePageAndCountPerPagePathVariables() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID requestId = UUID.randomUUID();
-        when(roundResultService.getPlayerMatches(userId, 7L, 3, 5))
+        when(roundResultService.getPlayerMatches(userId, "Шахматы", 3, 5))
                 .thenReturn(List.of(new PlayerRoundHistoryDto(
-                        UUID.randomUUID(), requestId, 2, 7L, GameOutcome.WIN, 25,
+                        UUID.randomUUID(), requestId, 2, "Шахматы", GameOutcome.WIN, 25,
                         Instant.parse("2026-10-20T10:00:00Z"))));
 
         mvc.perform(get("/players/{userId}/matches/{page}/{cntPerPage}", userId, 3, 5)
-                        .param("sportId", "7"))
+                        .param("sportId", "Шахматы"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].activityRequestId").value(requestId.toString()))
                 .andExpect(jsonPath("$[0].roundNumber").value(2))

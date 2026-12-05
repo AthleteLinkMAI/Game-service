@@ -13,7 +13,7 @@ public record RoundResultDetailsDto(
         UUID id,
         UUID activityRequestId,
         int roundNumber,
-        Long sportId,
+        String sportId,
         GameResultStatus status,
         Instant createdAt,
         List<PlayerResultDto> players

@@ -34,18 +34,19 @@ class LeaderboardControllerTest {
     @Test
     void numberedPageReturnsArrayWithRequestedFields() throws Exception {
         UUID userId = UUID.randomUUID();
-        when(leaderboardService.getLeaderboard(7L, 2, 10)).thenReturn(List.of(
+        when(leaderboardService.getLeaderboard("Настольный теннис", 2, 10)).thenReturn(List.of(
                 new LeaderboardEntryDto(11, userId, 2200, 5, 2, 1,
                         new LeaderboardEntryDto.Rank("GOLD", 2000, 2499))));
 
-        mvc.perform(get("/leaderboards/{sportId}/{page}/{cntPerPage}", 7, 2, 10))
+        // the sport ID is its name, URL-encoded in the path
+        mvc.perform(get("/leaderboards/{sportId}/{page}/{cntPerPage}", "Настольный теннис", 2, 10))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].place").value(11))
                 .andExpect(jsonPath("$[0].userId").value(userId.toString()))
                 .andExpect(jsonPath("$[0].rank.name").value("GOLD"))
                 .andExpect(jsonPath("$[0].rank.scoreMin").value(2000))
                 .andExpect(jsonPath("$[0].rank.tier").doesNotExist());
-        verify(leaderboardService).getLeaderboard(7L, 2, 10);
+        verify(leaderboardService).getLeaderboard("Настольный теннис", 2, 10);
     }
 
     @Test

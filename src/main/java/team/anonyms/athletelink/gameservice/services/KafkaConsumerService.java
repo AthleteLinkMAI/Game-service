@@ -4,9 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
-import team.anonyms.athletelink.gameservice.dto.CloseRequestDto;
-import team.anonyms.athletelink.gameservice.dto.SubmitRoundResultDto;
-import team.anonyms.athletelink.gameservice.dto.UserChange;
+import team.anonyms.athletelink.gameservice.dto.kafka.ActivityRequestStartedDto;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
@@ -16,37 +14,26 @@ import tools.jackson.databind.ObjectMapper;
 public class KafkaConsumerService {
 
     private final ObjectMapper objectMapper;
-    private final PlayerProfileService playerProfileService;
-    private final RoundResultService roundResultService;
+    private final RequestSnapshotService requestSnapshotService;
 
-    @KafkaListener(topics = "${app.kafka.topics.user-changes}", groupId = "${spring.application.name}")
-    public void receiveUserChange(String json) {
-        UserChange change = parse(json, UserChange.class);
-        if (change.userId() == null || change.userChangeType() == null) {
-            throw new IllegalArgumentException("Invalid Auth user change event");
+    @KafkaListener(topics = "${app.kafka.topics.activity-request-changes}", groupId = "${spring.application.name}")
+    public void receiveActivityRequestChange(String json) {
+        String eventType;
+        try {
+            eventType = objectMapper.readTree(json).path("type").asString(null);
+        } catch (JacksonException exception) {
+            throw new IllegalArgumentException("Invalid Kafka event payload", exception);
         }
-        switch (change.userChangeType()) {
-            case CREATE -> playerProfileService.createProfile(change.userId());
-            case DELETE -> playerProfileService.deleteProfile(change.userId());
+        if (eventType == null) {
+            throw new IllegalArgumentException("Activity request event type is required");
         }
-    }
-
-    @KafkaListener(topics = "${app.kafka.topics.game-submit-rounds}", groupId = "${spring.application.name}")
-    public void receiveRoundResult(String json) {
-        log.info("Invoked json: " + json);
-        SubmitRoundResultDto dto = parse(json, SubmitRoundResultDto.class);
-        log.info("Parsed dto = " + dto.toString());
-
-        roundResultService.submitRoundResult(dto);
-    }
-
-    @KafkaListener(topics = "${app.kafka.topics.game-close-requests}", groupId = "${spring.application.name}")
-    public void validateGameForClosing(String json) {
-        log.info("Invoked json: " + json);
-        CloseRequestDto dto = parse(json, CloseRequestDto.class);
-        log.info("Parsed dto = " + dto.toString());
-
-        roundResultService.validateGameForClosing(dto);
+        if (!ActivityRequestStartedDto.TYPE.equals(eventType)) {
+            log.atDebug().setMessage("Ignoring unrelated activity request event")
+                    .addKeyValue("eventType", eventType).log();
+            return;
+        }
+        ActivityRequestStartedDto event = parse(json, ActivityRequestStartedDto.class);
+        requestSnapshotService.recordStartedRequest(event);
     }
 
     private <T> T parse(String json, Class<T> type) {

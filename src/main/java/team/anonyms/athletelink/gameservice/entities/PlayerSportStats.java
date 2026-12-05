@@ -15,8 +15,8 @@ import java.util.UUID;
 @Table(
         name = "player_sport_stats",
         uniqueConstraints = @UniqueConstraint(
-                name = "uq_player_sport_stats_profile_sport",
-                columnNames = {"player_profile_id", "sport_id"}
+                name = "uq_player_sport_stats_user_sport",
+                columnNames = {"user_id", "sport_id"}
         )
 )
 public class PlayerSportStats {
@@ -25,11 +25,11 @@ public class PlayerSportStats {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    private PlayerProfile playerProfile;
+    @NotNull
+    private UUID userId;
 
     @NotNull(message = "Sport ID is required")
-    private Long sportId;
+    private String sportId;
 
     @NotNull
     @Builder.Default

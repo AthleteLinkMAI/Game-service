@@ -76,7 +76,5 @@ springdoc:
 app:
   kafka:
     topics:
-      user-changes: ${USER_CHANGES_TOPIC:user.changes}
-      game-submit-rounds: ${GAME_SUBMIT_ROUNDS_TOPIC:game.submit.rounds}
-      game-close-requests: ${GAME_CLOSE_REQUESTS:game.close.requests}
+      activity-request-changes: ${ACTIVITY_REQUEST_CHANGES_TOPIC:activity.requests.changes}
       game-replies: ${GAME_REPLIES_TOPIC:game.replies}

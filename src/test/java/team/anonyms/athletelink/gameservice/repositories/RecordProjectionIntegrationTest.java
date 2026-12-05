@@ -9,18 +9,21 @@ import org.springframework.transaction.annotation.Transactional;
 import team.anonyms.athletelink.gameservice.dto.LeaderboardRow;
 import team.anonyms.athletelink.gameservice.dto.PlayerHistoryRow;
 import team.anonyms.athletelink.gameservice.dto.PlayerTotalsRow;
-import team.anonyms.athletelink.gameservice.entities.PlayerProfile;
 import team.anonyms.athletelink.gameservice.entities.PlayerRoundResult;
 import team.anonyms.athletelink.gameservice.entities.PlayerSportStats;
 import team.anonyms.athletelink.gameservice.entities.RoundResult;
+import team.anonyms.athletelink.gameservice.entities.ShortActivityRequest;
+import team.anonyms.athletelink.gameservice.entities.ShortRequestParticipant;
 import team.anonyms.athletelink.gameservice.enums.GameOutcome;
 import team.anonyms.athletelink.gameservice.enums.GameResultStatus;
+import team.anonyms.athletelink.gameservice.enums.ParticipantRole;
 
 import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Runs against a disposable PostgreSQL database when GAME_PROJECTION_TEST_URL is set. */
 @EnabledIfEnvironmentVariable(named = "GAME_PROJECTION_TEST_URL", matches = ".+")
@@ -28,84 +31,92 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
         "spring.datasource.url=${GAME_PROJECTION_TEST_URL}",
         "spring.datasource.username=${GAME_PROJECTION_TEST_USER:postgres}",
         "spring.datasource.password=${GAME_PROJECTION_TEST_PASSWORD:}",
-        "spring.kafka.listener.auto-startup=false"
+        "spring.kafka.listener.auto-startup=false",
+        "spring.kafka.admin.auto-create=false"
 })
 @Transactional
 class RecordProjectionIntegrationTest {
 
     @Autowired private EntityManager entityManager;
-    @Autowired private PlayerProfileRepository playerProfileRepository;
+    @Autowired private ShortActivityRequestRepository requestRepository;
+    @Autowired private ShortRequestParticipantRepository participantRepository;
     @Autowired private PlayerSportStatsRepository playerSportStatsRepository;
     @Autowired private PlayerRoundResultRepository playerRoundResultRepository;
     @Autowired private RoundResultRepository roundResultRepository;
 
     @Test
     void nativeQueriesConstructAllThreeRecords() {
-        PlayerProfile player = playerProfileRepository.save(
-                PlayerProfile.builder().userId(UUID.randomUUID()).build());
-        PlayerProfile opponent = playerProfileRepository.save(
-                PlayerProfile.builder().userId(UUID.randomUUID()).build());
+        UUID playerId = UUID.randomUUID();
+        UUID opponentId = UUID.randomUUID();
         playerSportStatsRepository.save(PlayerSportStats.builder()
-                .playerProfile(player).sportId(7L)
+                .userId(playerId).sportId("Шахматы")
                 .wins(3).losses(1).draws(1).score(2200).build());
         playerSportStatsRepository.save(PlayerSportStats.builder()
-                .playerProfile(player).sportId(8L)
+                .userId(playerId).sportId("Футбол")
                 .wins(1).losses(2).draws(0).score(1800).build());
         playerSportStatsRepository.save(PlayerSportStats.builder()
-                .playerProfile(opponent).sportId(7L)
+                .userId(opponentId).sportId("Шахматы")
                 .wins(1).losses(3).draws(0).score(1800).build());
 
         UUID requestId = UUID.randomUUID();
+        requestRepository.save(ShortActivityRequest.builder().activityRequestId(requestId)
+                .sportId("Шахматы").numberOfRounds(3).organizerId(playerId).build());
+        UUID participantId = UUID.randomUUID();
+        participantRepository.save(ShortRequestParticipant.builder()
+                .requestParticipantId(participantId).activityRequestId(requestId)
+                .userId(playerId).role(ParticipantRole.ORGANIZER).build());
         RoundResult round = roundResultRepository.save(RoundResult.builder()
-                .activityRequestId(requestId).roundNumber(2).sportId(7L)
+                .activityRequestId(requestId).roundNumber(2)
                 .status(GameResultStatus.CONFIRMED)
                 .build());
         playerRoundResultRepository.save(PlayerRoundResult.builder()
-                .roundResult(round).playerProfile(player)
+                .roundResult(round).requestParticipantId(participantId)
                 .outcome(GameOutcome.WIN).ratingChange(25).build());
         entityManager.flush();
         entityManager.clear();
 
-        PlayerTotalsRow totals = playerSportStatsRepository.findTotalsByProfileId(player.getId());
+        PlayerTotalsRow totals = playerSportStatsRepository.findTotalsByUserId(playerId);
         assertEquals(new PlayerTotalsRow(4L, 3L, 1L, 2L), totals);
 
         List<LeaderboardRow> leaderboard = playerSportStatsRepository.findLeaderboard(
-                7L, 10, 0);
+                "Шахматы", 10, 0);
         assertEquals(2, leaderboard.size());
-        assertEquals(player.getUserId(), leaderboard.getFirst().userId());
+        assertEquals(playerId, leaderboard.getFirst().userId());
         assertEquals(2200, leaderboard.getFirst().score());
         assertEquals(1L, leaderboard.getFirst().place());
-        List<LeaderboardRow> secondPage = playerSportStatsRepository.findLeaderboard(7L, 1, 1);
-        assertEquals(opponent.getUserId(), secondPage.getFirst().userId());
+        List<LeaderboardRow> secondPage = playerSportStatsRepository.findLeaderboard("Шахматы", 1, 1);
+        assertEquals(opponentId, secondPage.getFirst().userId());
         assertEquals(2L, secondPage.getFirst().place());
 
         List<PlayerHistoryRow> history = playerRoundResultRepository.findHistory(
-                player.getId(), null, 10, 0);
+                playerId, null, 10, 0);
         assertEquals(1, history.size());
         assertEquals(requestId, history.getFirst().activityRequestId());
         assertEquals(2, history.getFirst().roundNumber());
         assertEquals("WIN", history.getFirst().outcome());
+        assertEquals("Шахматы", history.getFirst().sportId());
         assertNotNull(history.getFirst().createdAt());
+        assertEquals(1, playerRoundResultRepository.findHistory(playerId, "Шахматы", 10, 0).size());
+        assertTrue(playerRoundResultRepository.findHistory(playerId, "Футбол", 10, 0).isEmpty());
     }
 
     @Test
     void sportStatisticsAreOrderedByScoreWinsAndSportId() {
-        PlayerProfile player = playerProfileRepository.save(
-                PlayerProfile.builder().userId(UUID.randomUUID()).build());
+        UUID playerId = UUID.randomUUID();
         playerSportStatsRepository.save(PlayerSportStats.builder()
-                .playerProfile(player).sportId(13L).score(2000).wins(1).build());
+                .userId(playerId).sportId("13").score(2000).wins(1).build());
         playerSportStatsRepository.save(PlayerSportStats.builder()
-                .playerProfile(player).sportId(12L).score(1800).wins(3).build());
+                .userId(playerId).sportId("12").score(1800).wins(3).build());
         playerSportStatsRepository.save(PlayerSportStats.builder()
-                .playerProfile(player).sportId(11L).score(1800).wins(3).build());
+                .userId(playerId).sportId("11").score(1800).wins(3).build());
         playerSportStatsRepository.save(PlayerSportStats.builder()
-                .playerProfile(player).sportId(10L).score(1800).wins(2).build());
+                .userId(playerId).sportId("10").score(1800).wins(2).build());
         entityManager.flush();
         entityManager.clear();
 
-        List<Long> sportIds = playerSportStatsRepository
-                .findAllByPlayerProfile_IdOrderByScoreDescWinsDescSportIdAsc(player.getId())
+        List<String> sportIds = playerSportStatsRepository
+                .findOrderedByUserId(playerId)
                 .stream().map(PlayerSportStats::getSportId).toList();
-        assertEquals(List.of(13L, 11L, 12L, 10L), sportIds);
+        assertEquals(List.of("13", "11", "12", "10"), sportIds);
     }
 }

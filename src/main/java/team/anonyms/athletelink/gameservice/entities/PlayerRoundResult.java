@@ -27,8 +27,7 @@ public class PlayerRoundResult {
     private RoundResult roundResult;
 
     @NotNull
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    private PlayerProfile playerProfile;
+    private UUID requestParticipantId;
 
     @NotNull
     @Enumerated(EnumType.STRING)
